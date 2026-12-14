@@ -1,0 +1,61 @@
+name: Java dependency regression check
+
+on:
+  pull_request:
+    branches: [master]
+    paths: ['**/pom.xml', '.github/workflows/java-tests.yml']
+  push:
+    branches: [master]
+    paths: ['**/pom.xml', '.github/workflows/java-tests.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '8'
+          cache: maven
+      # The workbook includes unfinished exercises, so the parent POM collects
+      # failures without stopping Maven. Compare individual results across runs.
+      - name: Run all modules on the parent and candidate revisions
+        run: |
+          mkdir "$RUNNER_TEMP/baseline"
+          git archive HEAD^1 | tar -x -C "$RUNNER_TEMP/baseline"
+          mvn -B -ntp -f "$RUNNER_TEMP/baseline/pom.xml" clean test > "$RUNNER_TEMP/parent.log" || { tail -80 "$RUNNER_TEMP/parent.log"; exit 1; }
+          mvn -B -ntp clean test > "$RUNNER_TEMP/candidate.log" || { tail -80 "$RUNNER_TEMP/candidate.log"; exit 1; }
+      - name: Reject new failures, errors or missing tests
+        run: |
+          python3 - <<'PY'
+          import os
+          import xml.etree.ElementTree as ET
+          from pathlib import Path
+
+          def results(root):
+              cases = {}
+              for path in root.glob('*/out/surefire-reports/TEST-*.xml'):
+                  for test in ET.parse(path).iter('testcase'):
+                      key = (str(path.relative_to(root)), test.get('classname'), test.get('name'))
+                      status = next((s for s in ('error', 'failure', 'skipped') if test.find(s) is not None), 'passed')
+                      cases[key] = status
+              if not cases:
+                  raise SystemExit('Missing Surefire test reports')
+              print(root, len(cases), 'tests,', sum(v != 'passed' for v in cases.values()), 'non-passing')
+              return cases
+
+          before = results(Path(os.environ['RUNNER_TEMP']) / 'baseline')
+          after = results(Path('.'))
+          unexpected = [key for key in before.keys() | after.keys()
+                        if after.get(key) not in ('passed', before.get(key))]
+          if unexpected:
+              raise SystemExit(f'Changed results: {unexpected}')
+          PY
