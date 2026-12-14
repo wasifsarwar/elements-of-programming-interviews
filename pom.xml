@@ -35,7 +35,7 @@
         <javac.version>1.8</javac.version>
         <maven-compiler-plugin.version>3.3</maven-compiler-plugin.version>
         <maven-surefire-plugin.version>2.16</maven-surefire-plugin.version>
-        <mockito-core.version>1.10.19</mockito-core.version>
+        <mockito-core.version>5.25.0</mockito-core.version>
         <hamcrest-all.version>1.3</hamcrest-all.version>
         <junit.version>4.13.2</junit.version>
     </properties>
